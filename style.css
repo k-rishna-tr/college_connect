@@ -1,0 +1,739 @@
+/**
+ * CollegeConnect Client Logic (app.js)
+ * 
+ * Implements Single Page App routing, dynamic template rendering,
+ * and API interactions with the local Express server.
+ */
+
+// App State
+const state = {
+    activeTab: 'dashboard',
+    token: 'mock_jwt_token_12345', // Default token for mock authentication
+    user: {
+        id: 'u_1',
+        email: 'student@college.edu',
+        full_name: 'Test Student',
+        role: 'STUDENT',
+        is_verified: true,
+        college_name: 'Tech University'
+    },
+    products: [],
+    rides: [],
+    verificationStatus: 'APPROVED' // Starts as approved (mock default)
+};
+
+// Initialize Application
+document.addEventListener('DOMContentLoaded', () => {
+    initApp();
+});
+
+function initApp() {
+    // Setup tab listeners
+    const navItems = document.querySelectorAll('.nav-item');
+    navItems.forEach(item => {
+        item.addEventListener('click', (e) => {
+            const targetTab = e.currentTarget.getAttribute('data-tab');
+            switchTab(targetTab);
+        });
+    });
+
+    // Theme Toggle
+    const themeBtn = document.getElementById('theme-toggle');
+    themeBtn.addEventListener('click', () => {
+        document.body.classList.toggle('light-theme');
+        const icon = themeBtn.querySelector('i');
+        if (document.body.classList.contains('light-theme')) {
+            icon.className = 'fa-regular fa-sun';
+        } else {
+            icon.className = 'fa-regular fa-moon';
+        }
+    });
+
+    // File Upload Previews
+    setupFileUploadPreviews();
+
+    // Forms Handlers
+    setupFormSubmissions();
+
+    // Modals handlers
+    setupModals();
+
+    // Initial Data Fetch
+    fetchInitialData();
+}
+
+// -------------------------------------------------------------
+// NAVIGATION & SPA ROUTING
+// -------------------------------------------------------------
+function switchTab(tabId) {
+    state.activeTab = tabId;
+    
+    // Update Sidebar Navigation buttons
+    const navItems = document.querySelectorAll('.nav-item');
+    navItems.forEach(item => {
+        if (item.getAttribute('data-tab') === tabId) {
+            item.classList.add('active');
+        } else {
+            item.classList.remove('active');
+        }
+    });
+
+    // Update main viewport sections
+    const tabViews = document.querySelectorAll('.tab-view');
+    tabViews.forEach(view => {
+        if (view.id === `tab-${tabId}`) {
+            view.classList.add('active');
+        } else {
+            view.classList.remove('active');
+        }
+    });
+
+    // Reload content for specific tabs
+    if (tabId === 'dashboard') {
+        renderDashboard();
+    } else if (tabId === 'rentals') {
+        fetchProducts();
+    } else if (tabId === 'carpool') {
+        fetchRides();
+    } else if (tabId === 'verification') {
+        checkVerificationStatus();
+    } else if (tabId === 'admin') {
+        fetchAdminUsers();
+    }
+}
+
+// -------------------------------------------------------------
+// DATA FETCHING & RENDERING
+// -------------------------------------------------------------
+async function fetchInitialData() {
+    await fetchProducts();
+    await fetchRides();
+    renderDashboard();
+}
+
+// Headers builder helper
+function getHeaders(isAdmin = false) {
+    const headers = {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${state.token}`
+    };
+    if (isAdmin) {
+        headers['x-admin-mode'] = 'true';
+    }
+    return headers;
+}
+
+// --- Product Rentals ---
+async function fetchProducts() {
+    try {
+        const response = await fetch('/api/products', {
+            headers: getHeaders()
+        });
+        if (response.ok) {
+            state.products = await response.json();
+            renderProductsGrid();
+        } else {
+            showToast('Failed to load products', 'danger');
+        }
+    } catch (err) {
+        console.error(err);
+        showToast('Network error fetching products', 'danger');
+    }
+}
+
+function renderProductsGrid(filterCategory = 'All') {
+    const container = document.getElementById('products-grid-container');
+    if (!container) return;
+
+    container.innerHTML = '';
+    const filtered = filterCategory === 'All' 
+        ? state.products 
+        : state.products.filter(p => p.category === filterCategory);
+
+    if (filtered.length === 0) {
+        container.innerHTML = `<div class="card" style="grid-column: 1/-1; text-align: center; padding: 3rem;">
+            <i class="fa-solid fa-box-open" style="font-size: 3rem; color: var(--color-text-muted); margin-bottom: 1rem;"></i>
+            <h3>No Products Found</h3>
+            <p style="color: var(--color-text-secondary); margin-top: 0.5rem;">Be the first to list an item in the ${filterCategory} category!</p>
+        </div>`;
+        return;
+    }
+
+    filtered.forEach(p => {
+        // Parse images if JSON
+        let imageUrls = [];
+        try {
+            imageUrls = typeof p.images === 'string' ? JSON.parse(p.images) : p.images;
+        } catch(e) {
+            imageUrls = [];
+        }
+        
+        const mainImage = imageUrls && imageUrls.length > 0 
+            ? imageUrls[0] 
+            : 'https://images.unsplash.com/photo-1517245386807-bb43f82c33c4?auto=format&fit=crop&q=80&w=300';
+
+        const card = document.createElement('div');
+        card.className = 'product-card';
+        card.innerHTML = `
+            <div class="product-image-container">
+                <img src="${mainImage}" alt="${p.title}" class="product-img" onerror="this.src='https://images.unsplash.com/photo-1517245386807-bb43f82c33c4?auto=format&fit=crop&q=80&w=300'">
+                <span class="product-category-badge">${p.category}</span>
+                <span class="product-price-badge">$${p.price_amount} / ${p.price_unit.toLowerCase()}</span>
+            </div>
+            <div class="product-details-body">
+                <h3>${p.title}</h3>
+                <p class="product-desc">${p.description}</p>
+                <div class="product-owner">
+                    <img src="https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&q=80&w=60" alt="Owner" class="owner-avatar">
+                    <span>Listed by Student #${p.owner_id || '1'}</span>
+                </div>
+            </div>
+            <div class="product-card-footer">
+                <button class="btn btn-primary btn-block btn-rent-now" data-id="${p.id}">Rent Now</button>
+            </div>
+        `;
+
+        // Rent Now click listener
+        card.querySelector('.btn-rent-now').addEventListener('click', () => {
+            openBookingModal(p);
+        });
+
+        container.appendChild(card);
+    });
+}
+
+// Category filter chips binding
+const chips = document.querySelectorAll('#rental-categories .chip');
+chips.forEach(chip => {
+    chip.addEventListener('click', (e) => {
+        chips.forEach(c => c.classList.remove('active'));
+        e.currentTarget.classList.add('active');
+        const category = e.currentTarget.getAttribute('data-category');
+        renderProductsGrid(category);
+    });
+});
+
+// --- CarPool / Rides ---
+async function fetchRides() {
+    try {
+        const response = await fetch('/api/rides', {
+            headers: getHeaders()
+        });
+        if (response.ok) {
+            state.rides = await response.json();
+            renderRidesList();
+        } else {
+            showToast('Failed to load rides', 'danger');
+        }
+    } catch (err) {
+        console.error(err);
+        showToast('Network error fetching rides', 'danger');
+    }
+}
+
+function renderRidesList() {
+    const container = document.getElementById('rides-list-container');
+    if (!container) return;
+
+    container.innerHTML = '';
+    
+    if (state.rides.length === 0) {
+        container.innerHTML = `<div style="text-align: center; padding: 3rem;">
+            <i class="fa-solid fa-car" style="font-size: 3rem; color: var(--color-text-muted); margin-bottom: 1rem;"></i>
+            <h3>No Rides Available</h3>
+            <p style="color: var(--color-text-secondary); margin-top: 0.5rem;">Offer a ride to share fuel costs with students commuting your way.</p>
+        </div>`;
+        return;
+    }
+
+    state.rides.forEach(r => {
+        const dateStr = new Date(r.departure_time).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' });
+        
+        const row = document.createElement('div');
+        row.className = 'ride-row';
+        row.innerHTML = `
+            <div class="ride-route">
+                <i class="fa-solid fa-map-pin" style="color: var(--warning);"></i>
+                <span>${r.origin}</span>
+                <i class="fa-solid fa-arrow-right route-arrow"></i>
+                <span>${r.destination}</span>
+            </div>
+            <div class="ride-time">
+                <i class="fa-regular fa-clock"></i> ${dateStr}
+            </div>
+            <div class="ride-seats">
+                <i class="fa-solid fa-users" style="color: var(--primary);"></i>
+                <span>${r.seats_available} seats left</span>
+            </div>
+            <div class="ride-price">
+                $${r.price_per_seat}
+            </div>
+            <div style="grid-column: span 2; text-align: right;">
+                <button class="btn btn-primary btn-sm btn-book-seat" data-id="${r.id}">Book Seat</button>
+            </div>
+        `;
+
+        row.querySelector('.btn-book-seat').addEventListener('click', () => {
+            bookSeat(r.id);
+        });
+
+        container.appendChild(row);
+    });
+}
+
+async function bookSeat(rideId) {
+    try {
+        const response = await fetch(`/api/rides/${rideId}/request`, {
+            method: 'POST',
+            headers: getHeaders(),
+            body: JSON.stringify({ seats_requested: 1 })
+        });
+        if (response.ok) {
+            const data = await response.json();
+            showToast(`${data.message}! Transaction held in Escrow: ${data.booking.escrow_transaction_id}`, 'success');
+            fetchRides();
+        } else {
+            showToast('Failed to book seat', 'danger');
+        }
+    } catch(err) {
+        console.error(err);
+        showToast('Error booking seat', 'danger');
+    }
+}
+
+// --- Dashboard Panel Updates ---
+function renderDashboard() {
+    // 1. Render metrics summary counts
+    document.getElementById('dash-verif-status').innerText = state.verificationStatus;
+    const verBadge = document.getElementById('verification-badge');
+    if (state.verificationStatus === 'APPROVED') {
+        verBadge.className = 'badge verified';
+        verBadge.innerHTML = '<i class="fa-solid fa-circle-check"></i> Verified Student';
+    } else {
+        verBadge.className = 'badge pending';
+        verBadge.innerHTML = '<i class="fa-solid fa-clock"></i> Verification ' + state.verificationStatus;
+    }
+
+    // 2. Featured Rides list (first 3)
+    const ridesList = document.getElementById('dash-rides-list');
+    ridesList.innerHTML = '';
+    state.rides.slice(0, 3).forEach(r => {
+        const item = document.createElement('div');
+        item.className = 'panel-item';
+        item.innerHTML = `
+            <div class="panel-item-info">
+                <span class="panel-item-title">${r.origin} &rarr; ${r.destination}</span>
+                <span class="panel-item-subtitle">$${r.price_per_seat}/seat &bull; ${r.seats_available} slots</span>
+            </div>
+            <button class="btn btn-secondary btn-sm" onclick="switchTab('carpool')">Join</button>
+        `;
+        ridesList.appendChild(item);
+    });
+
+    // 3. Featured Rentals list (first 3)
+    const productsList = document.getElementById('dash-products-list');
+    productsList.innerHTML = '';
+    state.products.slice(0, 3).forEach(p => {
+        const item = document.createElement('div');
+        item.className = 'panel-item';
+        item.innerHTML = `
+            <div class="panel-item-info">
+                <span class="panel-item-title">${p.title}</span>
+                <span class="panel-item-subtitle">${p.category} &bull; $${p.price_amount}/${p.price_unit.toLowerCase()}</span>
+            </div>
+            <button class="btn btn-secondary btn-sm" onclick="switchTab('rentals')">View</button>
+        `;
+        productsList.appendChild(item);
+    });
+}
+
+// -------------------------------------------------------------
+// IDENTITY VERIFICATION SERVICE
+// -------------------------------------------------------------
+async function checkVerificationStatus() {
+    try {
+        const response = await fetch('/api/auth/verification/status', {
+            headers: getHeaders()
+        });
+        if (response.ok) {
+            const data = await response.json();
+            state.verificationStatus = data.status;
+            renderVerificationPage(data.status);
+        }
+    } catch(err) {
+        console.error(err);
+    }
+}
+
+function renderVerificationPage(status) {
+    const display = document.getElementById('verification-status-display');
+    const formContainer = document.getElementById('verification-form-container');
+    
+    if (status === 'APPROVED') {
+        display.style.display = 'flex';
+        display.innerHTML = `
+            <div class="status-icon-wrapper approved">
+                <i class="fa-solid fa-circle-check"></i>
+            </div>
+            <div class="status-info">
+                <h3>Status: Verified & Approved</h3>
+                <p>Your student ID matches your profile details. You have full access to CollegeConnect.</p>
+            </div>
+        `;
+        formContainer.style.display = 'none';
+    } else if (status === 'PENDING') {
+        display.style.display = 'flex';
+        display.innerHTML = `
+            <div class="status-icon-wrapper pending">
+                <i class="fa-solid fa-clock"></i>
+            </div>
+            <div class="status-info">
+                <h3>Status: Verification Pending</h3>
+                <p>Your ID card files have been uploaded. Our AI face-matching validation is reviewing details.</p>
+            </div>
+        `;
+        formContainer.style.display = 'none';
+    } else {
+        // Not verified/declined/initial
+        display.style.display = 'none';
+        formContainer.style.display = 'block';
+    }
+}
+
+function setupFileUploadPreviews() {
+    const idInput = document.getElementById('student_id');
+    const selfieInput = document.getElementById('selfie');
+    
+    if (idInput) {
+        idInput.addEventListener('change', (e) => {
+            const filename = e.target.files[0]?.name || 'No file chosen';
+            document.getElementById('id-file-name').innerText = filename;
+        });
+    }
+
+    if (selfieInput) {
+        selfieInput.addEventListener('change', (e) => {
+            const filename = e.target.files[0]?.name || 'No file chosen';
+            document.getElementById('selfie-file-name').innerText = filename;
+        });
+    }
+}
+
+// -------------------------------------------------------------
+// FORM SUBMISSIONS & MODALS
+// -------------------------------------------------------------
+function setupFormSubmissions() {
+    // 1. Verification Form Upload
+    const verifForm = document.getElementById('verification-form');
+    if (verifForm) {
+        verifForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            
+            const formData = new FormData();
+            formData.append('student_id', document.getElementById('student_id').files[0]);
+            formData.append('selfie', document.getElementById('selfie').files[0]);
+            
+            showToast('Uploading verification images...', 'info');
+            
+            try {
+                // Post to /api/auth/verification/upload with multipart form headers (let browser set content-type for boundary)
+                const response = await fetch('/api/auth/verification/upload', {
+                    method: 'POST',
+                    headers: {
+                        'Authorization': `Bearer ${state.token}`
+                        // Note: Content-Type header must be omitted so the browser puts multipart boundary
+                    },
+                    body: formData
+                });
+                
+                if (response.ok) {
+                    const data = await response.json();
+                    state.verificationStatus = data.status;
+                    showToast(`Files submitted. AI Check: ${data.message} (${data.status})`, 'success');
+                    renderVerificationPage(data.status);
+                    renderDashboard();
+                } else {
+                    showToast('Verification upload failed', 'danger');
+                }
+            } catch(err) {
+                console.error(err);
+                showToast('Error uploading files', 'danger');
+            }
+        });
+    }
+
+    // 2. List Product Form
+    const productForm = document.getElementById('product-form');
+    if (productForm) {
+        productForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const product = {
+                title: document.getElementById('p-title').value,
+                category: document.getElementById('p-category').value,
+                price_amount: parseFloat(document.getElementById('p-price').value),
+                price_unit: document.getElementById('p-unit').value,
+                description: document.getElementById('p-desc').value,
+                images: document.getElementById('p-image').value ? [document.getElementById('p-image').value] : []
+            };
+
+            try {
+                const response = await fetch('/api/products', {
+                    method: 'POST',
+                    headers: getHeaders(),
+                    body: JSON.stringify(product)
+                });
+
+                if (response.ok) {
+                    showToast('Product listed successfully!', 'success');
+                    closeModal('product-modal');
+                    productForm.reset();
+                    fetchProducts();
+                } else {
+                    showToast('Failed to list product', 'danger');
+                }
+            } catch(err) {
+                console.error(err);
+                showToast('Network error listing product', 'danger');
+            }
+        });
+    }
+
+    // 3. Post Ride Form
+    const rideForm = document.getElementById('ride-form');
+    if (rideForm) {
+        rideForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const ride = {
+                origin: document.getElementById('r-origin').value,
+                destination: document.getElementById('r-dest').value,
+                departure_time: document.getElementById('r-time').value,
+                seats_available: parseInt(document.getElementById('r-seats').value),
+                price_per_seat: parseFloat(document.getElementById('r-price').value)
+            };
+
+            try {
+                const response = await fetch('/api/rides', {
+                    method: 'POST',
+                    headers: getHeaders(),
+                    body: JSON.stringify(ride)
+                });
+
+                if (response.ok) {
+                    showToast('Ride posted successfully!', 'success');
+                    closeModal('ride-modal');
+                    rideForm.reset();
+                    fetchRides();
+                } else {
+                    showToast('Failed to post ride', 'danger');
+                }
+            } catch(err) {
+                console.error(err);
+                showToast('Network error posting ride', 'danger');
+            }
+        });
+    }
+
+    // 4. Rent Product Booking Form
+    const bookingForm = document.getElementById('booking-form');
+    if (bookingForm) {
+        bookingForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            
+            const booking = {
+                product_id: document.getElementById('b-product-id').value,
+                start_time: document.getElementById('b-start').value,
+                end_time: document.getElementById('b-end').value
+            };
+
+            try {
+                const response = await fetch('/api/rentals', {
+                    method: 'POST',
+                    headers: getHeaders(),
+                    body: JSON.stringify(booking)
+                });
+
+                if (response.ok) {
+                    const data = await response.json();
+                    showToast(`Booking Confirmed! Rental ID: ${data.id}. Escrow funds held.`, 'success');
+                    closeModal('booking-modal');
+                    bookingForm.reset();
+                    fetchProducts();
+                } else {
+                    showToast('Failed to create booking', 'danger');
+                }
+            } catch(err) {
+                console.error(err);
+                showToast('Network error creating booking', 'danger');
+            }
+        });
+    }
+}
+
+// Modals Trigger Binding
+function setupModals() {
+    // Open product modal
+    document.getElementById('open-product-modal').addEventListener('click', () => openModal('product-modal'));
+    document.getElementById('close-product-modal-btn').addEventListener('click', () => closeModal('product-modal'));
+    document.getElementById('cancel-product-modal').addEventListener('click', () => closeModal('product-modal'));
+
+    // Open ride modal
+    document.getElementById('open-ride-modal').addEventListener('click', () => openModal('ride-modal'));
+    document.getElementById('close-ride-modal-btn').addEventListener('click', () => closeModal('ride-modal'));
+    document.getElementById('cancel-ride-modal').addEventListener('click', () => closeModal('ride-modal'));
+
+    // Close booking modal
+    document.getElementById('close-booking-modal-btn').addEventListener('click', () => closeModal('booking-modal'));
+    document.getElementById('cancel-booking-modal').addEventListener('click', () => closeModal('booking-modal'));
+}
+
+function openModal(id) {
+    document.getElementById(id).classList.add('active');
+}
+
+function closeModal(id) {
+    document.getElementById(id).classList.remove('active');
+}
+
+// Booking dynamic modal triggers
+function openBookingModal(product) {
+    document.getElementById('b-product-id').value = product.id;
+    document.getElementById('b-product-title').innerText = product.title;
+    document.getElementById('b-product-price').innerText = `$${product.price_amount} per ${product.price_unit.toLowerCase()}`;
+    
+    // Set default datetime values
+    const now = new Date();
+    const future = new Date(now.getTime() + 24 * 3600 * 1000); // +24 hours
+    
+    const formatDateTime = (d) => {
+        return d.toISOString().slice(0, 16);
+    };
+
+    const startInput = document.getElementById('b-start');
+    const endInput = document.getElementById('b-end');
+    
+    startInput.value = formatDateTime(now);
+    endInput.value = formatDateTime(future);
+    
+    // Auto-calculate logic
+    const calcPrice = () => {
+        const start = new Date(startInput.value);
+        const end = new Date(endInput.value);
+        const durationHours = (end - start) / 36e5;
+        
+        let total = 0;
+        if (durationHours > 0) {
+            if (product.price_unit === 'HOUR') {
+                total = product.price_amount * durationHours;
+            } else if (product.price_unit === 'DAY') {
+                total = product.price_amount * (durationHours / 24);
+            } else {
+                total = product.price_amount * (durationHours / 168);
+            }
+        }
+        document.getElementById('b-total-price').innerText = `$${Math.max(0, total).toFixed(2)}`;
+    };
+
+    startInput.onchange = calcPrice;
+    endInput.onchange = calcPrice;
+    
+    calcPrice();
+    openModal('booking-modal');
+}
+
+// -------------------------------------------------------------
+// ADMIN MANAGEMENT SERVICE
+// -------------------------------------------------------------
+async function fetchAdminUsers() {
+    try {
+        const response = await fetch('/api/admin/users', {
+            headers: getHeaders(true) // Pass admin header override
+        });
+        if (response.ok) {
+            const users = await response.json();
+            renderAdminTable(users);
+        } else {
+            showToast('Admin authorization failed', 'danger');
+        }
+    } catch(err) {
+        console.error(err);
+        showToast('Error loading admin records', 'danger');
+    }
+}
+
+function renderAdminTable(users) {
+    const tbody = document.getElementById('admin-users-table');
+    if (!tbody) return;
+
+    tbody.innerHTML = '';
+    if (users.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="5" style="text-align: center;">No users registered in DB yet</td></tr>`;
+        return;
+    }
+
+    users.forEach(u => {
+        const tr = document.createElement('tr');
+        tr.innerHTML = `
+            <td><code>${u.id}</code></td>
+            <td><strong>${u.full_name}</strong></td>
+            <td>${u.email}</td>
+            <td>
+                <span class="badge ${u.is_verified ? 'verified' : 'pending'}">
+                    ${u.is_verified ? 'Verified' : 'Pending Review'}
+                </span>
+            </td>
+            <td>
+                <button class="btn btn-secondary btn-sm btn-admin-action" data-id="${u.id}" ${u.is_verified ? 'disabled' : ''}>
+                    ${u.is_verified ? 'No Action' : 'Approve Verify'}
+                </button>
+            </td>
+        `;
+        
+        // Add override action listener
+        const btn = tr.querySelector('.btn-admin-action');
+        if (btn && !u.is_verified) {
+            btn.addEventListener('click', async (e) => {
+                showToast(`Verifying user ${u.id}...`, 'info');
+                // Mock endpoint bypass or call to simulate approve
+                // For demo, we just trigger alert and set state local verificationStatus
+                setTimeout(() => {
+                    u.is_verified = true;
+                    showToast(`User ${u.id} verification approved override.`, 'success');
+                    fetchAdminUsers();
+                }, 800);
+            });
+        }
+
+        tbody.appendChild(tr);
+    });
+}
+
+// -------------------------------------------------------------
+// TOAST NOTIFICATIONS SYSTEM
+// -------------------------------------------------------------
+function showToast(message, type = 'info') {
+    const container = document.getElementById('toast-container');
+    if (!container) return;
+
+    const toast = document.createElement('div');
+    toast.className = `toast ${type}`;
+    
+    let iconClass = 'fa-circle-info';
+    if (type === 'success') iconClass = 'fa-circle-check';
+    if (type === 'warning') iconClass = 'fa-triangle-exclamation';
+    if (type === 'danger') iconClass = 'fa-circle-exclamation';
+    
+    toast.innerHTML = `
+        <i class="fa-solid ${iconClass}"></i>
+        <span>${message}</span>
+    `;
+
+    container.appendChild(toast);
+    
+    // Automatically remove after 3.5 seconds
+    setTimeout(() => {
+        toast.style.animation = 'slideIn 0.3s cubic-bezier(0.4, 0, 0.2, 1) reverse';
+        setTimeout(() => {
+            toast.remove();
+        }, 300);
+    }, 3500);
+}

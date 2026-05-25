@@ -1,0 +1,64 @@
+const express = require('express');
+const router = express.Router();
+const multer = require('multer');
+const db = require('../db');
+const { storeInS3, matchFaces, extractTextFromImage } = require('../utils/all_mocks');
+const { authenticateToken } = require('../security_middleware_mock');
+
+// Multer config
+const upload = multer({
+    storage: multer.memoryStorage(),
+    limits: { fileSize: 5 * 1024 * 1024 } // 5MB
+});
+
+// Middleware
+router.use(authenticateToken);
+
+router.post('/upload', upload.fields([{ name: 'student_id' }, { name: 'selfie' }]), async (req, res) => {
+    try {
+        const userId = req.user.id;
+        const files = req.files;
+
+        if (!files || !files.student_id || !files.selfie) {
+            return res.status(400).json({ error: 'Both Student ID and Selfie are required.' });
+        }
+
+        // Mock Storage
+        const idUrl = await storeInS3(files.student_id[0].buffer, `verification/${userId}/id.jpg`);
+        const selfieUrl = await storeInS3(files.selfie[0].buffer, `verification/${userId}/selfie.jpg`);
+
+        // Mock AI Check
+        const faceMatch = await matchFaces();
+        const ocr = await extractTextFromImage();
+
+        // Simple Logic
+        let status = 'PENDING';
+        if (faceMatch.confidence > 90) status = 'APPROVED';
+        else status = 'MANUAL_REVIEW';
+
+        // DB Update
+        await db.query(
+            `INSERT INTO user_verifications (user_id, student_id_url, selfie_url, verification_status) 
+             VALUES ($1, $2, $3, $4)`,
+            [userId, idUrl, selfieUrl, status]
+        );
+
+        if (status === 'APPROVED') {
+            await db.query(`UPDATE users SET is_verified = true WHERE id = $1`, [userId]);
+            req.user.is_verified = true; // Update session mock
+        }
+
+        res.json({ status, message: 'Verification processed' });
+
+    } catch (err) {
+        console.error(err);
+        res.status(500).json({ error: 'Verification failed' });
+    }
+});
+
+router.get('/status', async (req, res) => {
+    // Return mock status
+    res.json({ status: 'APPROVED' });
+});
+
+module.exports = router;

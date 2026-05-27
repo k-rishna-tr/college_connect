@@ -47,3 +47,14 @@ module.exports = {
     holdFunds,
     releaseFunds
 };
+
+---
+
+# How to Add README
+
+Inside your project folder terminal:
+
+## Create README file
+
+```bash id="4s6u7v"
+notepad README.md

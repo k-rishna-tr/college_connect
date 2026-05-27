@@ -1,60 +1,60 @@
-/**
- * Mock Utilities for CollegeConnect
- */
+# College Connect
 
-// --- Storage Mock ---
-const storeInS3 = async (buffer, key, options) => {
-    console.log(`[Storage] Uploaded ${key} (${buffer.length} bytes)`);
-    return `https://mock-s3.com/${key}`;
-};
+College Connect is an intercollege platform designed for students to share rides and rent products within campus communities.
 
-// --- AI Service Mock ---
-const matchFaces = async (img1, img2) => {
-    console.log('[AI] Comparing faces...');
-    // Random confidence for demo, biased towards success
-    return { confidence: 95.5 };
-};
+## Features
 
-const extractTextFromImage = async (img) => {
-    console.log('[AI] Extracting text (OCR)...');
-    return { text: 'STUDENT NAME: Test Student, ID: 123456', expiryDate: '2030-01-01' };
-};
+- Ride sharing between students
+- Product renting system
+- User authentication
+- Easy-to-use interface
+- Community-based interactions
 
-// --- Payments Mock ---
-const calculatePrice = (amount, unit, start, end) => {
-    const durationHours = (new Date(end) - new Date(start)) / 36e5;
-    if (unit === 'HOUR') return amount * durationHours;
-    if (unit === 'DAY') return amount * (durationHours / 24);
-    if (unit === 'WEEK') return amount * (durationHours / 168);
-    return amount;
-};
+## Tech Stack
 
-const holdFunds = async (userId, amount) => {
-    console.log(`[Payment] Holding $${amount} from user ${userId}`);
-    return `txn_${Date.now()}_escrow`;
-};
+- React.js
+- Node.js
+- Express.js
+- MongoDB
+- Git & GitHub
 
-const releaseFunds = async (txnId, toUserId) => {
-    console.log(`[Payment] Releasing txn ${txnId} to user ${toUserId || 'original owner'}`);
-    return true;
-};
+## Installation
 
-module.exports = {
-    storeInS3,
-    matchFaces,
-    extractTextFromImage,
-    calculatePrice,
-    holdFunds,
-    releaseFunds
-};
+Clone the repository:
 
----
+```bash
+git clone https://github.com/k-rishna-tr/college_connect.git
+```
 
-# How to Add README
+Go to project folder:
 
-Inside your project folder terminal:
+```bash
+cd college_connect
+```
 
-## Create README file
+Install dependencies:
 
-```bash id="4s6u7v"
-notepad README.md
+```bash
+npm install
+```
+
+Run the project:
+
+```bash
+npm start
+```
+
+## Future Improvements
+
+- Payment integration
+- Real-time chat
+- GPS tracking
+- Rating and review system
+
+## Contributors
+
+- Krishna TR
+
+## GitHub Repository
+
+https://github.com/k-rishna-tr/college_connect
